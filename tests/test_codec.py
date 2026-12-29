@@ -202,6 +202,20 @@ class RequestValidationTest(unittest.TestCase):
         self.assertInvalid(lambda: a.LearnRequest(episode=1, reward=1, scoped_reward=True).encode(), "drew_on")
         self.assertInvalid(lambda: a.LearnRequest(episode=1, drew_on=[a.Ref("t", "x")], scoped_reward=True).encode())
         self.assertInvalid(lambda: a.LearnRequest(episode=1, drew_on=[("t", b"x")]).encode(), "not a Ref")
+        two = [a.Ref("doc", "a"), a.Ref("doc", "bb")]
+        listed = b"\x02" + b"\x03\x00doc\x01\x00a" + b"\x03\x00doc\x02\x00bb"
+        self.assertEqual(a.LearnRequest(episode=1, observed=two, close=True).encode(), b"\x14" + listed)
+        self.assertEqual(
+            a.LearnRequest(episode=1, observed=two, reward=0.5).encode(), b"\x12" + struct.pack("<f", 0.5) + listed
+        )
+        self.assertInvalid(lambda: a.LearnRequest(episode=1, observed=two, drew_on=two).encode(), "cannot be combined")
+        self.assertInvalid(lambda: a.LearnRequest(episode=1, observed=two, acted=True).encode(), "cannot be combined")
+        self.assertInvalid(lambda: a.LearnRequest(episode=1, observed=[]).encode(), "observed names 1..16")
+        self.assertInvalid(lambda: a.LearnRequest(episode=1, observed=two * 9).encode(), "observed names 1..16")
+        self.assertInvalid(lambda: a.LearnRequest(episode=1, observed=[a.Ref("", "x")]).encode(), "observed reference 0")
+        self.assertInvalid(
+            lambda: a.LearnRequest(episode=1, observed=two, reward=1, scoped_reward=True).encode(), "non-empty drew_on"
+        )
         # A reward that rounds into range as f32, as Go's float32 field would, is accepted.
         self.assertEqual(a.LearnRequest(episode=1, reward=1.00000001).encode()[1:], struct.pack("<f", 1.0))
 

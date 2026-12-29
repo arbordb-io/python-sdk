@@ -120,6 +120,8 @@ pass the key’s generation from `observe_status` as `min_generation`. Treat the
   `hash_isolation_key` and `new_episode_id`; `0` means none.
 - Learning is opt-in per request through an episode id (`episode`, `new_episode` on a recall, or
   `open_episode`). Without one nothing is learned.
+- `record(refs, isolation_key)` teaches that stored references happened together, with no search or
+  recall. Use `drew_on` on `learn` for results you actually used.
 - `term_id`, `tokenize` and `query_terms` produce the same ids as the other SDKs. Every writer to a
   namespace must use the same tokenizer version.
 - `arql` runs an ARQL search; `parse_query` also compiles `recall` and `predict` queries.

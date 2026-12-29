@@ -27,7 +27,7 @@ from .errors import (
     ServerError,
     sanitize_server_message,
 )
-from .learn import LearnReport, LearnRequest, decode_episode_ack, decode_learn_ack, episode_frame
+from .learn import LearnReport, LearnRequest, decode_episode_ack, decode_learn_ack, episode_frame, record_request
 from .predict import (
     KeyStatus,
     PredictShareRequest,
@@ -38,6 +38,7 @@ from .predict import (
     observe_status_body,
 )
 from .recall import RecallRequest, RecallResult, decode_recall_end, decode_recall_hit
+from .ref import Ref
 from .search import SearchRequest, SearchResult, decode_search_end, decode_search_hit
 from .terms import TokenWeight
 from .wire import EPISODE_NONE, Frame
@@ -79,6 +80,9 @@ class ArborClient(Protocol):
     def learn(self, req: LearnRequest, *, timeout: float | None = ...) -> LearnReport: ...
     def open_episode(self, isolation_key: int = 0, *, timeout: float | None = ...) -> int: ...
     def open_episode_id(self, isolation_key: int, episode: int, *, timeout: float | None = ...) -> None: ...
+    def record(
+        self, refs: Sequence[Ref], isolation_key: int = 0, *, timeout: float | None = ...
+    ) -> LearnReport: ...
     def predict_share(self, req: PredictShareRequest, *, timeout: float | None = ...) -> PredictShareResult: ...
     def observe_status(self, isolation_key: int = 0, *, timeout: float | None = ...) -> KeyStatus: ...
     def arql(
@@ -433,8 +437,8 @@ class Client:
     def open_episode(self, isolation_key: int = 0, *, timeout: float | None = _UNSET) -> int:
         """Opens an empty episode under ``isolation_key`` and returns the id the server minted.
 
-        Nothing is read, written or learned until a later call carries the id; Learn ``drew_on``
-        then names exactly what the episode records."""
+        Nothing is read, written or learned until a later call carries the id; Learn ``drew_on`` or
+        ``observed`` then names exactly what the episode records."""
         f = episode_frame(isolation_key, EPISODE_NONE)
         ack = self._round_trip(f.op, f.episode_id, f.payload, wire.OP_ACK, timeout)
         return decode_episode_ack(ack.payload, EPISODE_NONE)
@@ -447,6 +451,20 @@ class Client:
         f = episode_frame(isolation_key, episode)
         ack = self._round_trip(f.op, f.episode_id, f.payload, wire.OP_ACK, timeout)
         decode_episode_ack(ack.payload, episode)
+
+    def record(
+        self, refs: Sequence[Ref], isolation_key: int = 0, *, timeout: float | None = _UNSET
+    ) -> LearnReport:
+        """Teaches that the 1..MAX_OBSERVED references in ``refs`` happened together, without a
+        Search or Recall. Each must be stored under ``isolation_key``.
+
+        It opens an episode, sends one Learn with ``observed`` and closes it; ``timeout`` bounds the
+        whole call. A record that raised may still have been applied, and repeating it can count it
+        twice; to retry safely, use ``open_episode`` and repeat the same Learn."""
+        req = record_request(refs)
+        deadline = self._deadline(timeout)
+        req.episode = self.open_episode(isolation_key, timeout=timeout)
+        return self.learn(req, timeout=None if deadline is None else deadline - time.monotonic())
 
     def predict_share(self, req: PredictShareRequest, *, timeout: float | None = _UNSET) -> PredictShareResult:
         """Which references are likely to come next given cue references.

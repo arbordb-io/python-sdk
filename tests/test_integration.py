@@ -237,6 +237,9 @@ class IntegrationTest(unittest.TestCase):
         mine = a.new_episode_id()
         c.open_episode_id(iso, mine)
         c.learn(a.LearnRequest(episode=mine, drew_on=refs[:1], close=True))
+        self.assertEqual(c.record(refs, iso).drew_on, len(refs))
+        with self.assertRaises(a.ServerError):
+            c.record([*refs, a.Ref("doc", f"{run}-unknown")], iso)
 
     def test_predict_direction(self) -> None:
         c = self.c

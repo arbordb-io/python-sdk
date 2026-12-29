@@ -9,9 +9,10 @@ from typing import Any
 from .arql import parse_arql
 from .client import _uuid_id
 from .errors import NoEpisodeError
-from .learn import LearnReport, LearnRequest
+from .learn import LearnReport, LearnRequest, record_request
 from .predict import KeyStatus, PredictShareRequest, PredictShareResult, PredictStatus
 from .recall import LearningOutcome, RecallLearning, RecallRequest, RecallResult
+from .ref import Ref
 from .search import SearchRequest, SearchResult
 from .terms import TokenWeight, new_episode_id
 from .wire import DEFAULT_REF_TYPE, EPISODE_NONE
@@ -31,6 +32,7 @@ _OPS = (
     "learn",
     "open_episode",
     "open_episode_id",
+    "record",
     "predict_share",
     "observe_status",
     "arql",
@@ -154,6 +156,16 @@ class MockClient:
         handled, _ = self._call("open_episode_id", isolation_key, episode)
         if not handled and episode == EPISODE_NONE:
             raise NoEpisodeError()
+
+    def record(self, refs: Sequence[Ref], isolation_key: int = 0, *, timeout: float | None = None) -> LearnReport:
+        """Without a handler it checks ``refs``, then calls ``open_episode`` and ``learn`` as the
+        client does."""
+        handled, out = self._call("record", refs, isolation_key)
+        if handled:
+            return out
+        req = record_request(refs)
+        req.episode = self.open_episode(isolation_key)
+        return self.learn(req)
 
     def predict_share(self, req: PredictShareRequest, *, timeout: float | None = None) -> PredictShareResult:
         """Without a handler it validates the request and answers NO_INFORMATION."""

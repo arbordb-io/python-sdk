@@ -38,7 +38,7 @@ from .errors import (
     ProtocolError,
     ServerError,
 )
-from .learn import MAX_DREW_ON, LearnReport, LearnRequest
+from .learn import MAX_DREW_ON, MAX_OBSERVED, LearnReport, LearnRequest
 from .mock import MockClient
 from .predict import (
     MAX_PREDICT_CUES,
@@ -97,6 +97,7 @@ __all__ = [
     "MAX_CARRIED",
     "MAX_CUES",
     "MAX_DREW_ON",
+    "MAX_OBSERVED",
     "MAX_PREDICT_CUES",
     "MAX_PREDICT_SHARE_WORK",
     "MAX_QUERY_TERMS",

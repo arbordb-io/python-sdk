@@ -57,6 +57,23 @@ class MockTest(unittest.TestCase):
             pass
         self.assertTrue(m.closed)
 
+    def test_record(self) -> None:
+        refs = [a.Ref("doc", "a"), a.Ref("doc", "b")]
+        sent: list[a.LearnRequest] = []
+
+        def learn(req: a.LearnRequest) -> a.LearnReport:
+            sent.append(req)
+            return a.LearnReport(drew_on=2)
+
+        m = a.MockClient(open_episode=lambda iso: 70 + iso, learn=learn)
+        self.assertEqual(m.record(refs, 7).drew_on, 2)
+        self.assertEqual(sent, [a.LearnRequest(episode=77, observed=refs, close=True)])
+        with self.assertRaises(a.InvalidRequestError):
+            m.record([])
+        self.assertEqual(len(sent), 1)
+        own = a.MockClient(record=lambda refs, iso: a.LearnReport(trace=iso))
+        self.assertEqual(own.record(refs, 9).trace, 9)
+
     def test_defaults_validate(self) -> None:
         m = a.MockClient()
         bad = [

@@ -4,21 +4,25 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .errors import InvalidRequestError, NoEpisodeError, ProtocolError
 from .ref import Ref
 from .wire import EPISODE_NONE, OP_EPISODE, OP_LEARN, Frame, check_uint, f32_round, put_f32, put_ref, put_u64, u64_at
 
-__all__ = ["MAX_DREW_ON", "LearnReport", "LearnRequest"]
+__all__ = ["MAX_DREW_ON", "MAX_OBSERVED", "LearnReport", "LearnRequest"]
 
 #: The most references one Learn may name in ``drew_on``.
 MAX_DREW_ON = 16
+
+#: The most references one Learn may name in ``observed``.
+MAX_OBSERVED = 16
 
 _LF_ACTED = 0x01
 _LF_REWARD = 0x02
 _LF_CLOSE = 0x04
 _LF_DREW = 0x08
+_LF_OBSERVED = 0x10
 _LF_SCOPED = 0x20
 
 _LEARN_ACK_LEN = 4
@@ -29,10 +33,10 @@ _EPISODE_ACK_LEN = 8
 class LearnRequest:
     """Teaches through one episode, opened by a Search, Recall, Upsert or ``open_episode``.
 
-    Set any of ``acted``, ``reward``, ``drew_on`` and ``close``; they travel together as one Learn
-    op and are applied together. An episode the engine never knew (ServerError "unknown episode"),
-    a closed one ("episode closed"), or a ``drew_on`` reference not stored under the episode's key
-    is a ServerError, and nothing is applied.
+    Set any of ``acted``, ``reward``, ``drew_on``, ``observed`` and ``close``; they travel together
+    as one Learn op and are applied together. An episode the engine never knew (ServerError
+    "unknown episode"), a closed one ("episode closed"), or a ``drew_on`` or ``observed`` reference
+    not stored under the episode's key is a ServerError, and nothing is applied.
     """
 
     #: The episode to teach on. EPISODE_NONE is refused (NoEpisodeError).
@@ -47,6 +51,11 @@ class LearnRequest:
     #: reference the episode never fired is added to it as drawn on. The engine keeps these as a
     #: set per episode: naming one again is accepted and adds nothing. None sends none.
     drew_on: Sequence[Ref] | None = None
+    #: 1..MAX_OBSERVED references that happened together, whether or not any read returned them: who
+    #: attended with what, which parts were fitted in one job. Use ``drew_on`` instead for results
+    #: the caller used in forming its response. Each must be stored under the episode's isolation
+    #: key. It cannot be combined with ``drew_on`` or ``acted``. None sends none.
+    observed: Sequence[Ref] | None = field(default=None, kw_only=True)
     #: Binds ``reward`` to the ``drew_on`` references rather than to the episode as a whole. Needs
     #: ``reward`` and a non-empty ``drew_on``.
     scoped_reward: bool = False
@@ -60,8 +69,16 @@ class LearnRequest:
         check_uint("episode", self.episode, 64)
         if self.episode == EPISODE_NONE:
             raise NoEpisodeError()
-        if not self.acted and self.reward is None and not self.close and self.drew_on is None:
-            raise InvalidRequestError("arbor: a learn request sets acted, reward, drew_on or close")
+        if (
+            not self.acted
+            and self.reward is None
+            and not self.close
+            and self.drew_on is None
+            and self.observed is None
+        ):
+            raise InvalidRequestError("arbor: a learn request sets acted, reward, drew_on, observed or close")
+        if self.observed is not None and (self.drew_on is not None or self.acted):
+            raise InvalidRequestError("arbor: observed cannot be combined with drew_on or acted")
         if self.scoped_reward and self.reward is None:
             raise InvalidRequestError("arbor: scoped_reward requires reward")
         if self.scoped_reward and not self.drew_on:
@@ -82,22 +99,25 @@ class LearnRequest:
             if not -1.0 <= reward <= 1.0:
                 raise InvalidRequestError(f"arbor: a learn reward must be in [-1, 1], got {self.reward!r}")
             flags |= _LF_REWARD
-        drew = None
-        if self.drew_on is not None:
-            drew = list(self.drew_on)
-            if not 1 <= len(drew) <= MAX_DREW_ON:
-                raise InvalidRequestError(f"arbor: drew_on names 1..{MAX_DREW_ON} references, got {len(drew)}")
-            for i, d in enumerate(drew):
+        given, name, most, bit = self.drew_on, "drew_on", MAX_DREW_ON, _LF_DREW
+        if self.observed is not None:
+            given, name, most, bit = self.observed, "observed", MAX_OBSERVED, _LF_OBSERVED
+        refs = None
+        if given is not None:
+            refs = list(given)
+            if not 1 <= len(refs) <= most:
+                raise InvalidRequestError(f"arbor: {name} names 1..{most} references, got {len(refs)}")
+            for i, d in enumerate(refs):
                 if not isinstance(d, Ref):
-                    raise InvalidRequestError(f"arbor: drew_on reference {i} is not a Ref")
-                d.check(f"drew_on reference {i}")
-            flags |= _LF_DREW
+                    raise InvalidRequestError(f"arbor: {name} reference {i} is not a Ref")
+                d.check(f"{name} reference {i}")
+            flags |= bit
         b = bytearray([flags])
         if reward is not None:
             put_f32(b, reward)
-        if drew is not None:
-            b.append(len(drew))
-            for d in drew:
+        if refs is not None:
+            b.append(len(refs))
+            for d in refs:
                 put_ref(b, d.ref_type, d.ref_id)
         return bytes(b)
 
@@ -105,15 +125,23 @@ class LearnRequest:
         return Frame(op=OP_LEARN, episode_id=self.episode, payload=self.encode())
 
 
+def record_request(refs: Sequence[Ref]) -> LearnRequest:
+    """The Learn that ``record`` sends, checked before an episode is opened for it."""
+    req = LearnRequest(episode=1, observed=list(refs), close=True)
+    req.encode()
+    return req
+
+
 @dataclass(frozen=True, slots=True)
 class LearnReport:
     """What a Learn reports about the episode."""
 
-    #: The number of ``drew_on`` references this Learn named.
+    #: The number of ``drew_on`` or ``observed`` references this Learn named.
     drew_on: int = 0
     #: Those naming a generated atom.
     drew_on_generated: int = 0
     #: Atoms in the episode after this Learn applied (the closed trace when ``close`` is set).
+    #: ``observed`` references are not counted here.
     trace: int = 0
     #: Those upserted generated.
     trace_generated: int = 0

@@ -199,6 +199,32 @@ class RoundTripTest(ServerCase):
         with self.assertRaises(a.NoEpisodeError):
             c.open_episode_id(7, 0)
 
+    def test_record(self) -> None:
+        def handle(f: Frame) -> list[Frame]:
+            return ack(le64(4242)) if f.op == wire.OP_EPISODE else ack(b"\x02\x00\x00\x00")
+
+        s = self.serve(handle)
+        c = self.client(s)
+        for bad in ([], [a.Ref("doc", "a")] * 17, [a.Ref("", "a")]):
+            with self.assertRaises(a.InvalidRequestError):
+                c.record(bad, 7)
+        self.assertTrue(s.requests.empty(), "an invalid record never reaches the wire")
+        refs = [a.Ref("doc", "a"), a.Ref("doc", "b")]
+        self.assertEqual(c.record(refs, 7), a.LearnReport(drew_on=2))
+        opened, learned = s.requests.get(timeout=1), s.requests.get(timeout=1)
+        self.assertEqual((opened.op, opened.episode_id, opened.payload), (wire.OP_EPISODE, 0, le64(7)))
+        self.assertEqual((learned.op, learned.episode_id), (wire.OP_LEARN, 4242))
+        self.assertEqual(learned.payload, a.LearnRequest(episode=1, observed=refs, close=True).encode())
+
+    def test_record_timeout_bounds_both_requests(self) -> None:
+        def handle(f: Frame) -> list[Frame]:
+            time.sleep(0.3)
+            return ack(le64(4242)) if f.op == wire.OP_EPISODE else ack(b"\x01\x00\x01\x00")
+
+        c = self.client(self.serve(handle))
+        with self.assertRaises(a.ArborTimeoutError):
+            c.record([a.Ref("doc", "a")], timeout=0.45)
+
     def test_open_episode_rejects_bad_ack(self) -> None:
         s = self.serve(lambda f: ack(le64(f.episode_id + 1)))
         c = self.client(s)
