@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "arbordb"
+version = "0.1.0"
+description = "Python client for ArborDB, a managed database that learns which results helped."
+keywords = ["arbordb", "database", "database-client", "search", "keyword-search", "vector-search", "recommendations", "ai-agents"]
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.12"
+dependencies = []
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://arbordb.io"
+Repository = "https://github.com/arbordb-io/python-sdk"
+Issues = "https://github.com/arbordb-io/python-sdk/issues"
+Documentation = "https://docs.arbordb.io"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+arbordb = ["py.typed"]

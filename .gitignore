@@ -1,0 +1,11 @@
+.claude/
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.venv/
+.coverage
+.DS_Store
+.idea/
+.vscode/
